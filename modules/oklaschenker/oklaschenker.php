@@ -145,7 +145,34 @@ class Oklaschenker extends CarrierModule
             $success = Db::getInstance()->execute($query) && $success;
         }
 
+        $this->ensureZoneTypeColumn();
+
         return $success;
+    }
+
+    /**
+     * `CREATE TABLE IF NOT EXISTS` n'ajoute pas de colonne à une table déjà existante —
+     * les sites installés avant le 05/10/2026 (ajout des zones altitude/îles) ont
+     * `oklaschenker_rate_less100`/`_over100` sans la colonne `zone_type`. On l'ajoute ici
+     * si besoin, pour que la réouverture de Configurer rattrape ce cas sans
+     * réinstallation complète (même principe que les autres réamorçages de ce fichier).
+     */
+    private function ensureZoneTypeColumn(): void
+    {
+        foreach (['oklaschenker_rate_less100', 'oklaschenker_rate_over100'] as $table) {
+            $exists = Db::getInstance()->getValue(
+                'SELECT COUNT(*) FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE()
+                 AND TABLE_NAME = \'' . _DB_PREFIX_ . $table . '\'
+                 AND COLUMN_NAME = \'zone_type\''
+            );
+            if (!$exists) {
+                Db::getInstance()->execute(
+                    'ALTER TABLE `' . _DB_PREFIX_ . $table . '`
+                     ADD COLUMN `zone_type` VARCHAR(16) NOT NULL DEFAULT \'standard\' AFTER `department`'
+                );
+            }
+        }
     }
 
     /**
@@ -256,6 +283,12 @@ class Oklaschenker extends CarrierModule
                 $code = 'MANUAL_' . strtoupper(substr(preg_replace('/[^a-zA-Z0-9]+/', '_', $label), 0, 40));
             }
 
+            // REPLACE (pas INSERT IGNORE) : un réimport doit répercuter une mise à jour
+            // des montants (ex. Table 4 du 05/10/2026 : sûreté 1,30->1,36 €, Région
+            // Parisienne et zone urbaine 6,36->6,67 €, etc.) sur les sites déjà installés.
+            // Sans danger pour la préférence d'activation du gestionnaire, qui est stockée
+            // séparément dans OklaSchenkerConfig (processSaveConfig()/surcharge_<code>),
+            // jamais dans cette table.
             Db::getInstance()->insert('oklaschenker_surcharge', [
                 'code' => pSQL($code),
                 'label' => pSQL($label),
@@ -264,7 +297,7 @@ class Oklaschenker extends CarrierModule
                 'extra_1' => $row['extra_1'] !== null ? pSQL((string) $row['extra_1']) : null,
                 'extra_2' => $row['extra_2'] !== null ? (float) $row['extra_2'] : null,
                 'is_auto_applicable' => in_array($code, OklaSchenkerRateCalculator::AUTO_SURCHARGE_CODES, true) ? 1 : 0,
-            ], false, true, Db::INSERT_IGNORE);
+            ], false, true, Db::REPLACE);
         }
     }
 
@@ -378,7 +411,7 @@ class Oklaschenker extends CarrierModule
             }
 
             $calculator = new OklaSchenkerRateCalculator(new OklaSchenkerDbTariffRepository());
-            $trace = $calculator->calculate($resolved['department'], $weightKg, new DateTimeImmutable());
+            $trace = $calculator->calculate($resolved['department'], (string) $address->postcode, $weightKg, new DateTimeImmutable());
 
             $this->logCalculation($cart, $resolved['department'], $weightKg, $trace['ok'], $trace['reason'] ?? null, $trace);
 
@@ -691,6 +724,9 @@ class Oklaschenker extends CarrierModule
             'less100' => (int) Db::getInstance()->getValue('SELECT COUNT(*) FROM `' . _DB_PREFIX_ . 'oklaschenker_rate_less100`'),
             'over100' => (int) Db::getInstance()->getValue('SELECT COUNT(*) FROM `' . _DB_PREFIX_ . 'oklaschenker_rate_over100`'),
             'urban' => (int) Db::getInstance()->getValue('SELECT COUNT(*) FROM `' . _DB_PREFIX_ . 'oklaschenker_urban_department`'),
+            'centre_urbain_postcodes' => (int) Db::getInstance()->getValue('SELECT COUNT(*) FROM `' . _DB_PREFIX_ . 'oklaschenker_centre_urbain_postcode`'),
+            'altitude_postcodes' => (int) Db::getInstance()->getValue('SELECT COUNT(*) FROM `' . _DB_PREFIX_ . 'oklaschenker_altitude_postcode`'),
+            'iles_postcodes' => (int) Db::getInstance()->getValue('SELECT COUNT(*) FROM `' . _DB_PREFIX_ . 'oklaschenker_iles_postcode`'),
         ];
     }
 
@@ -952,6 +988,7 @@ class Oklaschenker extends CarrierModule
         foreach ($json['less_100kg_rates'] ?? [] as $row) {
             $less100Rows[] = [
                 'department' => pSQL((string) $row['department']),
+                'zone_type' => pSQL((string) ($row['zone_type'] ?? 'standard')),
                 'label' => pSQL((string) ($row['label'] ?? '')),
                 'min_kg' => (float) $row['min_kg'],
                 'max_kg' => (float) $row['max_kg'],
@@ -964,6 +1001,7 @@ class Oklaschenker extends CarrierModule
         foreach ($json['over_100kg_rates'] ?? [] as $row) {
             $over100Rows[] = [
                 'department' => pSQL((string) $row['department']),
+                'zone_type' => pSQL((string) ($row['zone_type'] ?? 'standard')),
                 'label' => pSQL((string) ($row['label'] ?? '')),
                 'min_kg' => (float) $row['min_kg'],
                 'max_kg' => (float) $row['max_kg'],
@@ -971,6 +1009,39 @@ class Oklaschenker extends CarrierModule
             ];
         }
         Db::getInstance()->insert('oklaschenker_rate_over100', $over100Rows);
+
+        // TRUNCATE+remplacement volontaire ici (contrairement aux départements zone
+        // urbaine/Région Parisienne ci-dessous) : ces 3 listes de codes postaux exacts
+        // sont intégralement fournies par Schenker (05/10/2026), sans ajout manuel
+        // possible côté gestionnaire — un réimport doit donc refléter exactement le
+        // fichier source.
+        Db::getInstance()->execute('TRUNCATE TABLE `' . _DB_PREFIX_ . 'oklaschenker_centre_urbain_postcode`');
+        Db::getInstance()->execute('TRUNCATE TABLE `' . _DB_PREFIX_ . 'oklaschenker_altitude_postcode`');
+        Db::getInstance()->execute('TRUNCATE TABLE `' . _DB_PREFIX_ . 'oklaschenker_iles_postcode`');
+
+        $centreUrbainRows = [];
+        foreach ($json['centre_urbain_postcodes'] ?? [] as $row) {
+            $centreUrbainRows[] = ['postcode' => pSQL((string) $row['postcode'])];
+        }
+        if (!empty($centreUrbainRows)) {
+            Db::getInstance()->insert('oklaschenker_centre_urbain_postcode', $centreUrbainRows, false, true, Db::INSERT_IGNORE);
+        }
+
+        $altitudeRows = [];
+        foreach ($json['altitude_postcodes'] ?? [] as $row) {
+            $altitudeRows[] = ['postcode' => pSQL((string) $row['postcode'])];
+        }
+        if (!empty($altitudeRows)) {
+            Db::getInstance()->insert('oklaschenker_altitude_postcode', $altitudeRows, false, true, Db::INSERT_IGNORE);
+        }
+
+        $ilesRows = [];
+        foreach ($json['iles_postcodes'] ?? [] as $row) {
+            $ilesRows[] = ['postcode' => pSQL((string) $row['postcode'])];
+        }
+        if (!empty($ilesRows)) {
+            Db::getInstance()->insert('oklaschenker_iles_postcode', $ilesRows, false, true, Db::INSERT_IGNORE);
+        }
 
         $urbanRows = [];
         foreach ($json['urban_departments'] ?? [] as $dept) {
@@ -1005,6 +1076,9 @@ class Oklaschenker extends CarrierModule
             'less100' => count($less100Rows),
             'over100' => count($over100Rows),
             'urban' => count($urbanRows),
+            'centre_urbain_postcodes' => count($centreUrbainRows),
+            'altitude_postcodes' => count($altitudeRows),
+            'iles_postcodes' => count($ilesRows),
         ]);
 
         return $this->displayConfirmation($this->l('Grille tarifaire importée avec succès.'));
@@ -1023,7 +1097,7 @@ class Oklaschenker extends CarrierModule
         }
 
         $calculator = new OklaSchenkerRateCalculator(new OklaSchenkerDbTariffRepository());
-        $trace = $calculator->calculate($resolved['department'], $weight, new DateTimeImmutable());
+        $trace = $calculator->calculate($resolved['department'], $postcode, $weight, new DateTimeImmutable());
         $trace['postcode'] = $postcode;
 
         OklaSchenkerLogger::log(OklaSchenkerLogger::LEVEL_INFO, 'test_rate', 'Test tarifaire manuel exécuté', $trace);

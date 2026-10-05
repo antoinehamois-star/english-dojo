@@ -11,10 +11,10 @@
  */
 class OklaSchenkerArrayTariffRepository implements OklaSchenkerTariffRepositoryInterface
 {
-    /** @var array<string, array<int, array>> département => liste de paliers < 100kg, triés par min_kg */
+    /** @var array<string, array<int, array>> "département|zone_type" => liste de paliers < 100kg, triés par min_kg */
     private array $less100ByDepartment = [];
 
-    /** @var array<string, array<int, array>> département => liste de paliers > 100kg, triés par min_kg */
+    /** @var array<string, array<int, array>> "département|zone_type" => liste de paliers > 100kg, triés par min_kg */
     private array $over100ByDepartment = [];
 
     /** @var array<string, true> */
@@ -22,6 +22,15 @@ class OklaSchenkerArrayTariffRepository implements OklaSchenkerTariffRepositoryI
 
     /** @var array<string, true> */
     private array $parisRegionDepartments = [];
+
+    /** @var array<string, true> codes postaux exacts, cf. Schenker 05/10/2026 */
+    private array $centreUrbainPostcodes = [];
+
+    /** @var array<string, true> */
+    private array $altitudePostcodes = [];
+
+    /** @var array<string, true> */
+    private array $ilesPostcodes = [];
 
     /** @var array<string, array{amount:float,extra_1:mixed,extra_2:mixed}> */
     private array $surchargeDefinitions = [];
@@ -54,7 +63,8 @@ class OklaSchenkerArrayTariffRepository implements OklaSchenkerTariffRepositoryI
 
         foreach ($data['less_100kg_rates'] ?? [] as $row) {
             $dept = strtoupper((string) $row['department']);
-            $repo->less100ByDepartment[$dept][] = [
+            $zoneType = (string) ($row['zone_type'] ?? 'standard');
+            $repo->less100ByDepartment[$dept . '|' . $zoneType][] = [
                 'min_kg' => (float) $row['min_kg'],
                 'max_kg' => (float) $row['max_kg'],
                 'price_ht' => (float) $row['price_ht'],
@@ -63,7 +73,8 @@ class OklaSchenkerArrayTariffRepository implements OklaSchenkerTariffRepositoryI
 
         foreach ($data['over_100kg_rates'] ?? [] as $row) {
             $dept = strtoupper((string) $row['department']);
-            $repo->over100ByDepartment[$dept][] = [
+            $zoneType = (string) ($row['zone_type'] ?? 'standard');
+            $repo->over100ByDepartment[$dept . '|' . $zoneType][] = [
                 'min_kg' => (float) $row['min_kg'],
                 'max_kg' => (float) $row['max_kg'],
                 'price_per_100kg_ht' => (float) $row['price_per_100kg_ht'],
@@ -89,6 +100,18 @@ class OklaSchenkerArrayTariffRepository implements OklaSchenkerTariffRepositoryI
 
         foreach ($data['paris_region_departments'] ?? [] as $dept) {
             $repo->parisRegionDepartments[strtoupper((string) $dept)] = true;
+        }
+
+        foreach ($data['centre_urbain_postcodes'] ?? [] as $row) {
+            $repo->centreUrbainPostcodes[(string) $row['postcode']] = true;
+        }
+
+        foreach ($data['altitude_postcodes'] ?? [] as $row) {
+            $repo->altitudePostcodes[(string) $row['postcode']] = true;
+        }
+
+        foreach ($data['iles_postcodes'] ?? [] as $row) {
+            $repo->ilesPostcodes[(string) $row['postcode']] = true;
         }
 
         // Cf. docs/ANALYSE_TECHNIQUE.md §2.1 pour la justification de cette classification.
@@ -118,10 +141,10 @@ class OklaSchenkerArrayTariffRepository implements OklaSchenkerTariffRepositoryI
         return $repo;
     }
 
-    public function findLessThan100Bracket(string $department, float $weightKg): ?array
+    public function findLessThan100Bracket(string $department, string $zoneType, float $weightKg): ?array
     {
-        $department = strtoupper($department);
-        foreach ($this->less100ByDepartment[$department] ?? [] as $bracket) {
+        $key = strtoupper($department) . '|' . $zoneType;
+        foreach ($this->less100ByDepartment[$key] ?? [] as $bracket) {
             if ($weightKg >= $bracket['min_kg'] && $weightKg <= $bracket['max_kg']) {
                 return $bracket;
             }
@@ -130,10 +153,10 @@ class OklaSchenkerArrayTariffRepository implements OklaSchenkerTariffRepositoryI
         return null;
     }
 
-    public function findOver100Bracket(string $department, float $weightKg): ?array
+    public function findOver100Bracket(string $department, string $zoneType, float $weightKg): ?array
     {
-        $department = strtoupper($department);
-        foreach ($this->over100ByDepartment[$department] ?? [] as $bracket) {
+        $key = strtoupper($department) . '|' . $zoneType;
+        foreach ($this->over100ByDepartment[$key] ?? [] as $bracket) {
             if ($weightKg >= $bracket['min_kg'] && $weightKg <= $bracket['max_kg']) {
                 return $bracket;
             }
@@ -147,9 +170,24 @@ class OklaSchenkerArrayTariffRepository implements OklaSchenkerTariffRepositoryI
         return isset($this->urbanDepartments[strtoupper($department)]);
     }
 
+    public function isCentreUrbainPostcode(string $postcode): bool
+    {
+        return isset($this->centreUrbainPostcodes[$postcode]);
+    }
+
     public function isParisRegionDepartment(string $department): bool
     {
         return isset($this->parisRegionDepartments[strtoupper($department)]);
+    }
+
+    public function isAltitudePostcode(string $postcode): bool
+    {
+        return isset($this->altitudePostcodes[$postcode]);
+    }
+
+    public function isIlesPostcode(string $postcode): bool
+    {
+        return isset($this->ilesPostcodes[$postcode]);
     }
 
     public function getSurchargeDefinition(string $code): ?array

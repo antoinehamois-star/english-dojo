@@ -34,8 +34,11 @@ Section « Transporteur » :
 Six suppléments au déclencheur non ambigu (cf.
 `docs/ANALYSE_TECHNIQUE.md` §2.1) peuvent être activés/désactivés
 individuellement :
-- `URBAN_ZONE` — zone urbaine (liste de départements initialement fournie par
-  Schenker, modifiable ensuite par le gestionnaire — voir section 4bis).
+- `URBAN_ZONE` — zone urbaine. Se déclenche par département (liste
+  initialement fournie par Schenker, modifiable ensuite par le gestionnaire —
+  voir section 4bis) **ou** par code postal exact (nouvelle liste fournie par
+  Schenker le 05/10/2026, non modifiable depuis l'écran — voir section 4quater),
+  les deux étant cumulatifs sans jamais déclencher un double supplément.
 - `SEASONAL` — ajustement saisonnier (1er juin → 31 août).
 - `SAFETY_QUALITY` — contribution sûreté et qualité.
 - `ENERGY_CONTRIBUTION` — contribution Transition Énergétique.
@@ -45,10 +48,11 @@ individuellement :
   le 23/09/2026 : **tarif de base + sûreté/qualité + Région Parisienne**
   (quand applicable) — PAS la Transition Énergétique. Calculé après ces
   suppléments, jamais avant (voir `OklaSchenkerRateCalculator::calculate()`).
-- `PARIS_REGION` — Région Parisienne, 6,36 € forfait par expédition, ajouté le
-  22/09/2026, liste de départements **distincte** de la zone urbaine (75, 76,
-  77, 78, 91, 92, 93, 94, 95 — voir section 4ter). Les deux suppléments se
-  cumulent si un département figure dans les deux listes.
+- `PARIS_REGION` — Région Parisienne, 6,67 € forfait par expédition (Table 4
+  du 05/10/2026 ; 6,36 € jusqu'au 22/09/2026), liste de départements
+  **distincte** de la zone urbaine (75, 76, 77, 78, 91, 92, 93, 94, 95 — voir
+  section 4ter). Les deux suppléments se cumulent si un département figure
+  dans les deux listes.
 
 Tous les autres suppléments identifiés dans la grille (contre-remboursement,
 RDV, magasinage, etc.) sont stockés en base pour information mais **ne sont
@@ -70,6 +74,32 @@ liste — seuls les paliers de poids/prix sont remplacés).
 Même mécanique que la section 4bis, dans le bloc « Région Parisienne
 (supplément PARIS_REGION) » juste en dessous — liste indépendante de la zone
 urbaine, avec ses propres boutons ajouter/retirer.
+
+## 4quater. Zones précises par code postal exact (altitude, îles, centre urbain)
+
+Depuis la grille Schenker du 05/10/2026, trois listes de **codes postaux
+exacts** (et non plus seulement de départements) sont fournies par Schenker
+et importées automatiquement avec la grille tarifaire (section 2) :
+- codes postaux « centre urbain » (complète la liste par département du
+  supplément `URBAN_ZONE`, voir ci-dessus) ;
+- codes postaux « altitude » — change la ligne de prix utilisée dans la
+  grille (ligne « Localités d'altitude » du département concerné au lieu de
+  la ligne standard) ;
+- codes postaux « îles » — même mécanique que l'altitude, avec la ligne
+  « Iles » du département concerné.
+
+Ces trois listes sont **intégralement remplacées à chaque import** de la
+grille tarifaire (contrairement aux listes de départements des sections
+4bis/4ter, qui peuvent être complétées manuellement et ne sont jamais
+effacées par un import) : elles ne sont pas modifiables depuis cet écran.
+
+**Important** : si un code postal est classé « altitude » ou « îles » mais
+qu'aucune ligne de prix correspondante n'existe pour son département (cas du
+département 20/Corse, classé « îles » sans aucun tarif dédié — la grille ne
+couvre pas la livraison en Corse), le module **n'applique jamais** le tarif
+standard par défaut : il renvoie explicitement « aucun tarif disponible,
+devis manuel requis », visible dans l'outil « Tester un tarif » (section 5)
+via la raison `NO_RATE_FOUND`.
 
 ## 5. Tester un tarif
 

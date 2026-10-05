@@ -9,23 +9,25 @@ return [
     'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'oklaschenker_rate_less100` (
         `id_oklaschenker_rate_less100` INT UNSIGNED NOT NULL AUTO_INCREMENT,
         `department` VARCHAR(4) NOT NULL,
+        `zone_type` VARCHAR(16) NOT NULL DEFAULT \'standard\',
         `label` VARCHAR(64) NOT NULL DEFAULT \'\',
         `min_kg` DECIMAL(10,2) NOT NULL,
         `max_kg` DECIMAL(10,2) NOT NULL,
         `price_ht` DECIMAL(10,2) NOT NULL,
         PRIMARY KEY (`id_oklaschenker_rate_less100`),
-        KEY `idx_department_weight` (`department`, `min_kg`, `max_kg`)
+        KEY `idx_department_zone_weight` (`department`, `zone_type`, `min_kg`, `max_kg`)
     ) ENGINE=' . $engine . ' DEFAULT CHARSET=utf8mb4;',
 
     'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'oklaschenker_rate_over100` (
         `id_oklaschenker_rate_over100` INT UNSIGNED NOT NULL AUTO_INCREMENT,
         `department` VARCHAR(4) NOT NULL,
+        `zone_type` VARCHAR(16) NOT NULL DEFAULT \'standard\',
         `label` VARCHAR(64) NOT NULL DEFAULT \'\',
         `min_kg` DECIMAL(10,2) NOT NULL,
         `max_kg` DECIMAL(10,2) NOT NULL,
         `price_per_100kg_ht` DECIMAL(10,2) NOT NULL,
         PRIMARY KEY (`id_oklaschenker_rate_over100`),
-        KEY `idx_department_weight` (`department`, `min_kg`, `max_kg`)
+        KEY `idx_department_zone_weight` (`department`, `zone_type`, `min_kg`, `max_kg`)
     ) ENGINE=' . $engine . ' DEFAULT CHARSET=utf8mb4;',
 
     'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'oklaschenker_urban_department` (
@@ -36,6 +38,25 @@ return [
     'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'oklaschenker_paris_region_department` (
         `department` VARCHAR(4) NOT NULL,
         PRIMARY KEY (`department`)
+    ) ENGINE=' . $engine . ' DEFAULT CHARSET=utf8mb4;',
+
+    // Listes de codes postaux exacts (pas des départements) fournies par Schenker le
+    // 05/10/2026 : zone urbaine précise (en complément de la liste par département
+    // ci-dessus, cumulatif), zones d\'altitude et îles (qui changent la ligne de prix
+    // utilisée dans les tables ci-dessus — voir OklaSchenkerRateCalculator).
+    'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'oklaschenker_centre_urbain_postcode` (
+        `postcode` VARCHAR(5) NOT NULL,
+        PRIMARY KEY (`postcode`)
+    ) ENGINE=' . $engine . ' DEFAULT CHARSET=utf8mb4;',
+
+    'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'oklaschenker_altitude_postcode` (
+        `postcode` VARCHAR(5) NOT NULL,
+        PRIMARY KEY (`postcode`)
+    ) ENGINE=' . $engine . ' DEFAULT CHARSET=utf8mb4;',
+
+    'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'oklaschenker_iles_postcode` (
+        `postcode` VARCHAR(5) NOT NULL,
+        PRIMARY KEY (`postcode`)
     ) ENGINE=' . $engine . ' DEFAULT CHARSET=utf8mb4;',
 
     'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'oklaschenker_surcharge` (

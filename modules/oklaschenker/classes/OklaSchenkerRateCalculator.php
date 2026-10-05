@@ -63,20 +63,28 @@ class OklaSchenkerRateCalculator
 
     /**
      * @param string        $department   Code département sur 2 caractères (ex: "01", "2A"/"2B" -> normaliser en amont vers "20")
+     * @param string        $postcode     Code postal exact sur 5 caractères, utilisé pour les
+     *     zones précises fournies par Schenker le 05/10/2026 (altitude, îles, centre urbain) —
+     *     voir resolveZoneType(). Peut être vide (anciens appels) : la zone retombe alors sur
+     *     'standard' et seul le déclencheur URBAN_ZONE par département reste actif.
      * @param float         $weightKg     Poids total du panier en kg
      * @param \DateTimeImmutable|null $calculationDate Date de référence pour les règles saisonnières (défaut : maintenant)
      *
      * @return array Trace de calcul complète (voir structure ci-dessous)
      */
-    public function calculate(string $department, float $weightKg, ?\DateTimeImmutable $calculationDate = null): array
+    public function calculate(string $department, string $postcode, float $weightKg, ?\DateTimeImmutable $calculationDate = null): array
     {
         $calculationDate = $calculationDate ?? new \DateTimeImmutable();
         $department = strtoupper(trim($department));
+        $postcode = trim($postcode);
+        $zoneType = $this->resolveZoneType($postcode);
 
         $trace = [
             'ok' => false,
             'reason' => null,
             'department' => $department,
+            'postcode' => $postcode,
+            'zone_type' => $zoneType,
             'weight_kg' => $weightKg,
             'bracket' => null,
             'base_price_ht' => null,
@@ -109,8 +117,11 @@ class OklaSchenkerRateCalculator
         }
 
         if ($weightKg <= 100.0) {
-            $bracket = $this->repository->findLessThan100Bracket($department, $weightKg);
+            $bracket = $this->repository->findLessThan100Bracket($department, $zoneType, $weightKg);
             if ($bracket === null) {
+                // Pas de repli automatique sur 'standard' : une zone 'iles'/'altitude'
+                // sans ligne tarifaire dédiée doit déclencher un devis manuel plutôt que
+                // d'appliquer un tarif qui ne lui correspond pas (ex. Corse, cf. interface).
                 $trace['reason'] = self::REASON_NO_RATE_FOUND;
                 $trace['manual_quote_required'] = true;
 
@@ -119,7 +130,7 @@ class OklaSchenkerRateCalculator
             $baseHt = round((float) $bracket['price_ht'], 2);
             $trace['rule_applied'] = 'less_100kg_flat_bracket';
         } else {
-            $bracket = $this->repository->findOver100Bracket($department, $weightKg);
+            $bracket = $this->repository->findOver100Bracket($department, $zoneType, $weightKg);
             if ($bracket === null) {
                 $trace['reason'] = self::REASON_NO_RATE_FOUND;
                 $trace['manual_quote_required'] = true;
@@ -154,7 +165,7 @@ class OklaSchenkerRateCalculator
                 continue;
             }
 
-            $amount = $this->computeSurchargeAmount($code, $department, $baseHt, $calculationDate, $supplementsByCode);
+            $amount = $this->computeSurchargeAmount($code, $department, $postcode, $baseHt, $calculationDate, $supplementsByCode);
             if ($amount === null) {
                 continue;
             }
@@ -175,15 +186,44 @@ class OklaSchenkerRateCalculator
     }
 
     /**
+     * Zone tarifaire déterminée à partir du code postal exact, par priorité
+     * 'iles' puis 'altitude' (les deux listes fournies par Schenker le 05/10/2026
+     * ne se recoupent pas, confirmé lors de l'analyse de la grille), sinon
+     * 'standard'. Change la ligne de prix utilisée (findLessThan100Bracket()/
+     * findOver100Bracket()), ce n'est pas un supplément à part.
+     */
+    private function resolveZoneType(string $postcode): string
+    {
+        if ($postcode === '') {
+            return 'standard';
+        }
+        if ($this->repository->isIlesPostcode($postcode)) {
+            return 'iles';
+        }
+        if ($this->repository->isAltitudePostcode($postcode)) {
+            return 'altitude';
+        }
+
+        return 'standard';
+    }
+
+    /**
      * @param array<string,float> $supplementsByCode Montants déjà calculés dans cette
      *     même trace (code => montant), pour les suppléments dont la base de calcul
      *     dépend d'autres suppléments (voir SURCHARGE_FUEL_ADJUSTMENT ci-dessous).
      */
-    private function computeSurchargeAmount(string $code, string $department, float $baseHt, \DateTimeImmutable $calculationDate, array $supplementsByCode = []): ?float
+    private function computeSurchargeAmount(string $code, string $department, string $postcode, float $baseHt, \DateTimeImmutable $calculationDate, array $supplementsByCode = []): ?float
     {
         switch ($code) {
             case self::SURCHARGE_URBAN_ZONE:
-                if (!$this->repository->isUrbanDepartment($department)) {
+                // Cumulatif (OR logique, jamais un double supplément) entre la liste de
+                // départements historique et la liste de codes postaux exacts fournie par
+                // Schenker le 05/10/2026, confirmé par le gestionnaire : "il y a les
+                // départements qui restent et quand un code postal exact se déclenche
+                // alors c'est le prix référent à ce code qui fonctionne".
+                $isUrban = $this->repository->isUrbanDepartment($department)
+                    || ($postcode !== '' && $this->repository->isCentreUrbainPostcode($postcode));
+                if (!$isUrban) {
                     return null;
                 }
                 $definition = $this->repository->getSurchargeDefinition($code);

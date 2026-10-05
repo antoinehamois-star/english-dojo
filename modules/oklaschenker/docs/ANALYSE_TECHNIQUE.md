@@ -100,6 +100,33 @@ périmètre géographique non fourni par la source) :
 
 Aucun montant n'est inventé : tous proviennent tels quels de `surcharges_raw`.
 
+### 2.2 Mise à jour du 05/10/2026 — Table 4 et précision géographique
+
+Le paragraphe 2.1 ci-dessus décrit l'état initial (06/08/2026) du fichier
+source, aujourd'hui dépassé sur plusieurs points, conservé tel quel pour
+l'historique :
+- la Région parisienne n'est plus « désactivée par défaut, montant 3,36 € » :
+  elle est activée par défaut depuis le 22/09/2026 (`PARIS_REGION`, voir
+  `docs/RAPPORT_POINTS_BLOQUANTS.md` point 3), à **6,67 €** depuis la Table 4
+  du 05/10/2026 (6,36 € entre le 22/09 et le 05/10/2026) ;
+- un cinquième supplément automatique (`FUEL_ADJUSTMENT`, ajustement gazole,
+  19,8 %) a été ajouté le 22/09/2026, confirmé inchangé le 05/10/2026 ;
+- la nouvelle grille (`TARIF_SCHENKER.xlsx`, 05/10/2026) ajoute une colonne
+  `zone_type` (`standard`/`altitude`/`iles`) aux paliers de prix par
+  département, et trois listes de codes postaux exacts
+  (`centre_urbain_postcodes`, `altitude_postcodes`, `iles_postcodes`,
+  extraites des feuilles `CENTRE URBAIN`/`ALTITUDE`/`ILES`) qui déterminent
+  quelle ligne de prix s'applique à une adresse précise — voir
+  `classes/OklaSchenkerRateCalculator.php::resolveZoneType()`. Aucun repli
+  automatique sur `standard` quand la ligne demandée n'existe pas pour un
+  département (cas de la Corse/20, classée « îles » sans tarif dédié —
+  « nous ne livrons pas en corse », confirmé par le gestionnaire) ;
+- les 19 montants de `surcharges_raw` ont été actualisés selon la « Table 4 »
+  du fichier du 05/10/2026 (ex. sûreté/qualité 1,30→1,36 €) ; voir
+  `oklaschenker::seedSurchargeCatalog()`, qui utilise désormais `REPLACE`
+  (et non plus `INSERT IGNORE`) pour que ces mises à jour se répercutent sur
+  les sites déjà installés sans réinstallation.
+
 ## 3. Aperçu de l'API Schenker (ConnectBookingWebservice v1.3.3) — réservé Phase 2
 
 Hôtes documentés (feuille « 1. General information ») :
@@ -137,7 +164,11 @@ taxe standard de PrestaShop appliqué au transporteur.
 Conformément à la consigne « ne jamais inventer une dimension, un volume ou un poids » :
 - Aucune donnée de volumétrie n'existe dans les fichiers tarifaires fournis (pas de
   grille poids-volumétrique Schenker communiquée) → non implémenté.
-- Aucune règle d'altitude n'est présente dans `surcharges_raw` → non implémentée.
+- ~~Aucune règle d'altitude n'est présente dans `surcharges_raw` → non implémentée.~~
+  Résolu le 05/10/2026 : la nouvelle grille fournit des lignes de prix
+  dédiées par département pour les zones d'altitude, déclenchées par code
+  postal exact (pas un supplément de `surcharges_raw`, mais un changement de
+  ligne de prix) — voir §2.2 ci-dessus.
 - Aucune limite de gabarit (dimensions max) n'est communiquée → non implémentée ; la
   seule limite appliquée est le plafond réel de la grille (999 kg), au-delà duquel le
   module ne propose plus Schenker (devis manuel).

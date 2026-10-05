@@ -188,7 +188,10 @@
         {l s='Données actuellement en base :' mod='oklaschenker'}
         {$okla_config.tariff_row_counts.less100} {l s='paliers <100kg,' mod='oklaschenker'}
         {$okla_config.tariff_row_counts.over100} {l s='paliers >100kg,' mod='oklaschenker'}
-        {$okla_config.tariff_row_counts.urban} {l s='départements urbains.' mod='oklaschenker'}
+        {$okla_config.tariff_row_counts.urban} {l s='départements urbains,' mod='oklaschenker'}
+        {$okla_config.tariff_row_counts.centre_urbain_postcodes} {l s='codes postaux centre urbain,' mod='oklaschenker'}
+        {$okla_config.tariff_row_counts.altitude_postcodes} {l s='codes postaux altitude,' mod='oklaschenker'}
+        {$okla_config.tariff_row_counts.iles_postcodes} {l s='codes postaux îles.' mod='oklaschenker'}
     </p>
     <form method="post" action="{$okla_config_form_action}">
         <input type="hidden" name="oklaSchenkerPreviewImport" value="1" />

@@ -167,24 +167,75 @@
    urbaine), et réamorçage automatique de la table et de la liste par défaut
    sur les sites déjà installés (pas de réinstallation requise).
 
-4. **Aucune règle d'altitude, de gabarit ou de poids volumétrique n'est
-   appliquée au tarif calculé.** Un tableau des contraintes de service DB
-   SCHENKER (fourni par le gestionnaire le 14/08/2026 : plafonds de poids,
-   dimensions, volume et une ligne « Densité minimale (national) : 50 kg/m³ »
-   par type de service system/pallet) a depuis été analysé. Il donne des
-   **limites d'éligibilité physiques**, pas une formule de tarification : il
-   ne précise à aucun endroit ce qui se passe en dessous de ce seuil de
-   densité (facturation au poids volumétrique recalculé ? refus du colis ?
-   autre ?). En l'absence de cette information, **le tarif calculé n'est
-   toujours basé que sur le poids réel** — aucune formule n'a été inventée.
-   Un avertissement (pas un correctif de prix) a été ajouté sur la page
-   commande du back-office : si les dimensions des produits sont renseignées
-   dans le catalogue, le module calcule la densité réelle de la commande et
-   signale visuellement quand elle est sous 50 kg/m³, pour une vérification
-   manuelle avant expédition. Si les dimensions ne sont pas renseignées en
-   fiche produit, aucun avertissement n'est affiché (pas d'estimation sur
-   donnée absente). Seul le plafond réel de la grille de prix (999 kg) reste
+4. ~~**Aucune règle d'altitude, de gabarit ou de poids volumétrique n'est
+   appliquée au tarif calculé.**~~ — **résolu partiellement le 05/10/2026**
+   pour la composante tarifaire altitude (voir point 7 ci-dessous : la
+   nouvelle grille Schenker fournit des lignes de prix dédiées « Localités
+   d'altitude » par département, déclenchées par code postal exact). La
+   question du gabarit / poids volumétrique reste, elle, non résolue : un
+   tableau des contraintes de service DB SCHENKER (fourni par le gestionnaire
+   le 14/08/2026 : plafonds de poids, dimensions, volume et une ligne
+   « Densité minimale (national) : 50 kg/m³ » par type de service
+   system/pallet) a été analysé. Il donne des **limites d'éligibilité
+   physiques**, pas une formule de tarification : il ne précise à aucun
+   endroit ce qui se passe en dessous de ce seuil de densité (facturation au
+   poids volumétrique recalculé ? refus du colis ? autre ?). En l'absence de
+   cette information, **le tarif calculé n'est toujours basé que sur le poids
+   réel**, hors composante altitude — aucune formule n'a été inventée. Un
+   avertissement (pas un correctif de prix) a été ajouté sur la page commande
+   du back-office : si les dimensions des produits sont renseignées dans le
+   catalogue, le module calcule la densité réelle de la commande et signale
+   visuellement quand elle est sous 50 kg/m³, pour une vérification manuelle
+   avant expédition. Si les dimensions ne sont pas renseignées en fiche
+   produit, aucun avertissement n'est affiché (pas d'estimation sur donnée
+   absente). Seul le plafond réel de la grille de prix (999 kg) reste
    appliqué au calcul lui-même.
+
+7. ~~**Précision géographique insuffisante pour l'altitude, les îles et le
+   centre urbain**~~ — **résolu le 05/10/2026.** Le gestionnaire a fourni une
+   nouvelle grille tarifaire (`TARIF_SCHENKER.xlsx`) avec : (a) des lignes de
+   prix dédiées par département pour les zones « Localités d'altitude » et
+   « Iles » (en plus de la ligne standard), (b) trois listes de codes postaux
+   exacts (pas de simples départements) pour le centre urbain, l'altitude et
+   les îles, extraites des feuilles `CENTRE URBAIN` / `ALTITUDE` / `ILES`, et
+   (c) une « Table 4 » mise à jour des montants de 19 suppléments fixes
+   (notamment sûreté/qualité 1,30→1,36 €, Région Parisienne et zone urbaine
+   6,36→6,67 €). Trois points ont été confirmés directement par le
+   gestionnaire avant implémentation plutôt que devinés :
+   - taux « ajustement gazole » inchangé (19,8 %, absent de la Table 4) ;
+   - la zone urbaine se déclenche par département (liste existante) **OU**
+     par code postal exact (nouvelle liste), les deux étant cumulatifs sans
+     double supplément (« il y a les départements qui restent et quand un
+     code postal exact se déclenche alors c'est le prix référent à ce code
+     qui fonctionne ») ;
+   - aucune livraison en Corse (« nous ne livrons pas en corse ») — les
+     codes postaux corses sont bien classés « îles » dans la source, mais
+     volontairement **sans aucune ligne de prix dédiée** pour le département
+     20 : le moteur ne fait **aucun repli automatique sur le tarif
+     standard** dans ce cas, il renvoie explicitement « devis manuel
+     requis » (`REASON_NO_RATE_FOUND`), pour ne jamais appliquer un tarif qui
+     ne correspond pas à une destination non livrée.
+
+   Implémenté comme une colonne `zone_type` (`standard`/`altitude`/`iles`)
+   sur les tables de paliers de prix et trois nouvelles tables de codes
+   postaux exacts (`oklaschenker_centre_urbain_postcode`,
+   `oklaschenker_altitude_postcode`, `oklaschenker_iles_postcode`), avec
+   réamorçage automatique (ajout de colonne + import) à l'ouverture de
+   l'écran Configurer pour les sites déjà installés, sans réinstallation.
+   Voir `classes/OklaSchenkerRateCalculator.php::resolveZoneType()` et les
+   tests 4 et 16 de `tests/RateCalculatorTest.php`.
+
+   **Complément — désambiguïsation département 85 (VENDEE), >100 kg** : le
+   fichier source contenait deux lignes `+100KG` intitulées à l'identique
+   « 85 VENDEE Iles » avec des montants différents, une erreur de libellé
+   manifeste. Plutôt que de deviner laquelle était la vraie ligne « Iles »,
+   les données ont été recoupées avec la feuille `-100KG` (où les deux
+   lignes sont correctement libellées, avec le même écart de montants) et
+   avec le département voisin 86 VIENNE (valeurs standard identiques à la
+   ligne 85 mal étiquetée) — confirmé par le gestionnaire le 05/10/2026
+   (« dans l'onglet île il y a des codes postaux, ils correspondent aux
+   tarifs vendée ile »). Voir `docs/RAPPORT_TESTS.md` pour le détail complet
+   du recoupement.
 
 5. ~~**Aucun supplément « carburant » distinct** n'existe dans la source~~ —
    **résolu le 22/09/2026.** Un écart de prix constaté en production
