@@ -17,6 +17,12 @@
 
 declare(strict_types=1);
 
+// Sécurité : ce script ne doit jamais être exécutable depuis le web.
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit;
+}
+
 require_once __DIR__ . '/../classes/OklaSchenkerTariffRepositoryInterface.php';
 require_once __DIR__ . '/../classes/OklaSchenkerRateCalculator.php';
 require_once __DIR__ . '/../classes/OklaSchenkerArrayTariffRepository.php';

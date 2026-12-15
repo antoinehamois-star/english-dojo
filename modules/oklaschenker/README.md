@@ -59,6 +59,45 @@ transporteur n'est supprimé.** La suppression définitive des données du modul
 se fait séparément, depuis la page de configuration, section « Zone
 dangereuse », en tapant `SUPPRIMER` pour confirmer.
 
+## Sécurité : fichiers non accessibles depuis le web
+
+La grille tarifaire Schenker (`data/schenker_tarifs_extraits.json` et `.csv`)
+est une donnée commerciale confidentielle. Le module la lit **par le disque**
+(PHP `file_get_contents`), jamais par une URL : bloquer l'accès web ne change
+donc rien à son fonctionnement.
+
+Protections en place :
+
+- `data/.htaccess`, `docs/.htaccess`, `tests/.htaccess`, `sql/.htaccess` :
+  refus total de tout accès web (syntaxe Apache 2.2 et 2.4) ;
+- `.htaccess` à la racine du module : refus des fichiers `.json`, `.csv`, `.md`,
+  `.tpl`, `.sql`, `.log`, `.txt` partout dans le module (le CSS, le JS et
+  `logo.png` restent publics) ;
+- `index.php` de garde dans chaque dossier (pas de listing) ;
+- `tests/RateCalculatorTest.php` refuse de s'exécuter ailleurs qu'en ligne de
+  commande.
+
+**À savoir :** les fichiers `.htaccess` commencent par un point. Certains
+logiciels FTP ou outils de ZIP les masquent ou les oublient : vérifier qu'ils
+sont bien présents sur le serveur après l'envoi. Si le serveur tourne sous
+Nginx (et non Apache), les `.htaccess` sont ignorés et il faut une règle
+équivalente dans la configuration Nginx (`location ~ ^/modules/oklaschenker/(data|docs|tests|sql)/ { deny all; }`).
+
+### Vérifier après déploiement
+
+Dans un terminal (ou en ouvrant l'URL dans une fenêtre de navigation privée) :
+
+```
+curl -sL -o /dev/null -w "%{http_code}\n" https://ok-la.fr/modules/oklaschenker/data/schenker_tarifs_extraits.json
+```
+
+Résultat attendu : `403`. Faire de même avec `.../data/schenker_tarifs_extraits.csv`,
+`.../README.md` et `.../tests/RateCalculatorTest.php` (attendu : `403`), puis
+`.../logo.png` (attendu : `200`, preuve que le reste du module n'est pas bloqué
+par erreur). Enfin, dans le back-office du module, cliquer sur « Contrôler le
+fichier de référence embarqué » : l'aperçu doit afficher le nombre de
+départements, preuve que le module lit toujours la grille.
+
 ## Documentation
 
 - `docs/ANALYSE_TECHNIQUE.md` — analyse complète des sources, données tarifaires,
