@@ -16,6 +16,31 @@ class OklaSchenkerLogger
     public const LEVEL_WARNING = 'warning';
     public const LEVEL_ERROR = 'error';
 
+    /**
+     * Signature exacte des lignes écrites par le simulateur « Tester un tarif »
+     * jusqu'à la version 1.1.0 (dont les ~1 440 lignes des simulations du
+     * 14/12/2026). Le simulateur n'écrit plus rien dans le journal depuis la
+     * 1.1.1 ; ces deux constantes servent uniquement à reconnaître les
+     * anciennes lignes pour la purge ciblée, sans jamais toucher aux autres.
+     */
+    public const CONTEXT_TEST_RATE = 'test_rate';
+    public const MESSAGE_TEST_RATE = 'Test tarifaire manuel exécuté';
+
+    /** Contexte de la ligne d'audit laissée à chaque purge des lignes de test. */
+    public const CONTEXT_TEST_RATE_PURGE = 'test_rate_purge';
+
+    /**
+     * Condition SQL qui sélectionne UNIQUEMENT les lignes de test du simulateur
+     * dans `oklaschenker_log` : contexte ET message doivent correspondre
+     * exactement. Aucune autre table (calculs des paniers/commandes, imports)
+     * n'est concernée.
+     */
+    public static function testRateWhereClause(): string
+    {
+        return "`context` = '" . self::CONTEXT_TEST_RATE . "'"
+            . " AND `message` = '" . self::MESSAGE_TEST_RATE . "'";
+    }
+
     /** Clés dont la valeur ne doit jamais apparaître en clair dans un message de log. */
     private const SECRET_KEYS = ['access_key', 'accesskey', 'password', 'mot_de_passe', 'secret', 'token'];
 

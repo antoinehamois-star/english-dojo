@@ -38,7 +38,7 @@ class Oklaschenker extends CarrierModule
     {
         $this->name = 'oklaschenker';
         $this->tab = 'shipping_logistics';
-        $this->version = '1.1.0';
+        $this->version = '1.1.1';
         $this->author = 'OK-LA';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -638,6 +638,8 @@ class Oklaschenker extends CarrierModule
                 $output .= $this->processAddParisRegionDepartment();
             } elseif (Tools::isSubmit('oklaSchenkerRemoveParisRegionDepartment')) {
                 $output .= $this->processRemoveParisRegionDepartment((string) Tools::getValue('oklaSchenkerRemoveParisRegionDepartment'));
+            } elseif (Tools::isSubmit('oklaSchenkerPurgeTestRateLogs')) {
+                $output .= $this->processPurgeTestRateLogs((bool) Tools::getValue('oklaSchenkerConfirmPurgeTestRateLogs'));
             } elseif (Tools::isSubmit('oklaSchenkerPurgeData') && Tools::getValue('oklaSchenkerPurgeConfirmText') === 'SUPPRIMER') {
                 $output .= $this->processPurgeData();
             }
@@ -658,6 +660,7 @@ class Oklaschenker extends CarrierModule
             'okla_urban_departments' => $this->fetchUrbanDepartments(),
             'okla_paris_region_departments' => $this->fetchParisRegionDepartments(),
             'okla_recent_logs' => $this->fetchRecentLogs(),
+            'okla_test_rate_logs' => $this->fetchTestRateLogStats(),
             'okla_surcharge_codes' => OklaSchenkerRateCalculator::AUTO_SURCHARGE_CODES,
         ]);
 
@@ -1100,7 +1103,11 @@ class Oklaschenker extends CarrierModule
         $trace = $calculator->calculate($resolved['department'], $postcode, $weight, new DateTimeImmutable());
         $trace['postcode'] = $postcode;
 
-        OklaSchenkerLogger::log(OklaSchenkerLogger::LEVEL_INFO, 'test_rate', 'Test tarifaire manuel exécuté', $trace);
+        // Volontairement AUCUNE écriture dans le journal : le simulateur est une
+        // lecture seule, et chaque clic ajoutait une ligne « test tarifaire »
+        // (≈ 1 440 lignes lors des simulations du 14/12/2026) qui noyait les
+        // vraies actions dans « Journaux techniques récents ». Il n'écrit pas
+        // non plus dans oklaschenker_calc_log, réservé aux paniers réels.
 
         return $trace;
     }
@@ -1226,6 +1233,70 @@ class Oklaschenker extends CarrierModule
         $rows = Db::getInstance()->executeS($sql);
 
         return is_array($rows) ? $rows : [];
+    }
+
+    /**
+     * Nombre et période des anciennes lignes « test tarifaire » encore présentes
+     * dans le journal (affiché avant toute purge, pour vérifier ce qui sera retiré).
+     */
+    private function fetchTestRateLogStats(): array
+    {
+        $sql = new DbQuery();
+        $sql->select('COUNT(*) AS nb, MIN(date_add) AS first_date, MAX(date_add) AS last_date')
+            ->from('oklaschenker_log')
+            ->where(OklaSchenkerLogger::testRateWhereClause());
+        $row = Db::getInstance()->getRow($sql);
+
+        return [
+            'count' => (int) ($row['nb'] ?? 0),
+            'first_date' => $row['first_date'] ?? null,
+            'last_date' => $row['last_date'] ?? null,
+        ];
+    }
+
+    /**
+     * Supprime UNIQUEMENT les lignes écrites par le simulateur « Tester un tarif »
+     * (contexte ET message exacts, voir OklaSchenkerLogger::testRateWhereClause()).
+     *
+     * Ne touche jamais : les autres lignes du journal (configuration, imports,
+     * transporteurs…), la table des calculs des paniers et commandes réels
+     * (oklaschenker_calc_log), l'historique des imports, ni aucune commande.
+     * Une ligne d'audit est ajoutée au journal pour garder la trace de la purge.
+     */
+    private function processPurgeTestRateLogs(bool $confirmed): string
+    {
+        if (!$confirmed) {
+            return $this->displayError($this->l('Cochez la case de confirmation pour purger les lignes de test.'));
+        }
+
+        $before = $this->fetchTestRateLogStats();
+        if ($before['count'] === 0) {
+            return $this->displayConfirmation($this->l('Aucune ligne de test tarifaire à purger.'));
+        }
+
+        $success = Db::getInstance()->delete('oklaschenker_log', OklaSchenkerLogger::testRateWhereClause());
+        $deleted = $success ? (int) Db::getInstance()->Affected_rows() : 0;
+
+        OklaSchenkerLogger::log(
+            $success ? OklaSchenkerLogger::LEVEL_INFO : OklaSchenkerLogger::LEVEL_ERROR,
+            OklaSchenkerLogger::CONTEXT_TEST_RATE_PURGE,
+            'Purge des lignes « test tarifaire » du journal',
+            [
+                'rows_deleted' => $deleted,
+                'first_date' => $before['first_date'],
+                'last_date' => $before['last_date'],
+                'success' => $success,
+            ]
+        );
+
+        if (!$success) {
+            return $this->displayError($this->l('Échec de la purge des lignes de test. Aucune ligne n\'a été supprimée.'));
+        }
+
+        return $this->displayConfirmation(sprintf(
+            $this->l('%d ligne(s) de test tarifaire supprimée(s) du journal. Les autres journaux et l\'historique des commandes sont intacts.'),
+            $deleted
+        ));
     }
 
     private function processPurgeData(): string
