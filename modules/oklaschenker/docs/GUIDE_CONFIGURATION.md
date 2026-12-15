@@ -125,3 +125,20 @@ Les champs Mode, URL WSDL Test/Production, Access Key, Group ID, Numéro de
 compte sont affichés pour préparer une Phase 2 (réservation SOAP) mais **ne
 sont utilisés par aucun calcul en Phase 1**. Ils restent vides tant que
 personne ne les renseigne ; aucune valeur n'est pré-remplie.
+
+## Lignes « test tarifaire » dans le journal (depuis la 1.1.1)
+
+Le bloc « Tester un tarif » est un simulateur en lecture seule : depuis la
+version 1.1.1, il n'écrit plus rien, ni dans le journal technique
+(`oklaschenker_log`), ni dans la table des calculs des paniers réels
+(`oklaschenker_calc_log`).
+
+Les lignes laissées par les versions précédentes (contexte `test_rate`,
+message « Test tarifaire manuel exécuté », par exemple les ~1 440 lignes des
+simulations du 14/12/2026) se retirent avec le bloc « Nettoyer les lignes de
+test du journal » : il affiche leur nombre et leur période, puis demande une
+case à cocher et une confirmation. La purge ne supprime que les lignes dont le
+contexte ET le message correspondent exactement ; tout le reste (configuration,
+imports, transporteurs, calculs des paniers et commandes) est conservé. Une
+ligne `test_rate_purge` est ajoutée au journal pour garder la trace de la purge
+(si la journalisation est activée).

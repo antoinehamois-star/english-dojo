@@ -328,6 +328,27 @@
 </div>
 
 <div class="panel">
+    <div class="panel-heading"><i class="icon-eraser"></i> {l s='Nettoyer les lignes de test du journal' mod='oklaschenker'}</div>
+    <p>{l s='Le simulateur « Tester un tarif » n’écrit plus dans le journal. Les lignes qu’il avait laissées (contexte test_rate, « Test tarifaire manuel exécuté ») peuvent être retirées ici. Seules ces lignes sont supprimées : les autres journaux, les calculs des paniers et commandes réels et l’historique des imports ne sont jamais touchés.' mod='oklaschenker'}</p>
+    {if $okla_test_rate_logs.count > 0}
+        <p><strong>{$okla_test_rate_logs.count|intval}</strong> {l s='ligne(s) de test trouvée(s), du' mod='oklaschenker'} {$okla_test_rate_logs.first_date|escape:'html':'UTF-8'} {l s='au' mod='oklaschenker'} {$okla_test_rate_logs.last_date|escape:'html':'UTF-8'}.</p>
+        <form method="post" action="{$okla_config_form_action}" onsubmit="return confirm('{l s='Supprimer les lignes de test tarifaire du journal ?' mod='oklaschenker' js=1}');">
+            <input type="hidden" name="submitOklaSchenkerModule" value="1" />
+            <input type="hidden" name="oklaSchenkerPurgeTestRateLogs" value="1" />
+            <div class="checkbox">
+                <label>
+                    <input type="checkbox" name="oklaSchenkerConfirmPurgeTestRateLogs" value="1" />
+                    {l s='Je confirme la suppression des seules lignes de test tarifaire' mod='oklaschenker'}
+                </label>
+            </div>
+            <button type="submit" class="btn btn-warning">{l s='Purger les lignes de test' mod='oklaschenker'}</button>
+        </form>
+    {else}
+        <p class="text-success">{l s='Aucune ligne de test tarifaire dans le journal.' mod='oklaschenker'}</p>
+    {/if}
+</div>
+
+<div class="panel">
     <div class="panel-heading text-danger"><i class="icon-trash"></i> {l s='Zone dangereuse' mod='oklaschenker'}</div>
     <p>{l s='Supprime définitivement toutes les tables et données du module (tarifs, journaux, rapports). Le transporteur créé et son historique de commandes ne sont pas affectés.' mod='oklaschenker'}</p>
     <form method="post" action="{$okla_config_form_action}" onsubmit="return confirm('{l s='Cette action est irréversible. Continuer ?' mod='oklaschenker'}');">
